@@ -40,6 +40,9 @@
 #include "design_utils.h"
 #include "json_frontend.h"
 #include "jsonwrite.h"
+#ifdef HAVE_GUI_UGDF
+#include "ugdf_scene_exporter.h"
+#endif
 #include "log.h"
 #include "timing.h"
 #include "util.h"
@@ -406,6 +409,9 @@ po::options_description CommandHandler::getGeneralOptions()
 
     general.add_options()("placed-svg", po::value<std::string>(), "write render of placement to SVG file");
     general.add_options()("routed-svg", po::value<std::string>(), "write render of routing to SVG file");
+#ifdef HAVE_GUI_UGDF
+    general.add_options()("export-ugdf", po::value<std::string>(), "write Qt-free UGDF scene binary snapshot");
+#endif
 
     return general;
 }
@@ -648,8 +654,18 @@ int CommandHandler::executeMain(std::unique_ptr<Context> ctx)
 
         if (do_pack) {
             run_script_hook("pre-pack");
-            if (!ctx->pack() && !ctx->force)
+            if (!ctx->pack() && !ctx->force) {
+#ifdef HAVE_GUI_UGDF
+                if (vm.count("export-ugdf")) {
+                    std::string ugdf_path = vm["export-ugdf"].as<std::string>();
+                    auto uf = open_ofstream_and_log_error(ugdf_path, "UGDF scene file");
+                    auto buf = nextpnr_ugdf::export_context_to_ugdf(ctx.get(), 1u, true);
+                    uf.write(reinterpret_cast<const char *>(buf.data()), static_cast<std::streamsize>(buf.size()));
+                    log_info("Exported failed-pack UGDF scene (%zu bytes) to %s\n", buf.size(), ugdf_path.c_str());
+                }
+#endif
                 log_error("Packing design failed.\n");
+            }
         }
         ctx->check();
         print_utilisation(ctx.get());
@@ -689,6 +705,16 @@ int CommandHandler::executeMain(std::unique_ptr<Context> ctx)
         if (!write_json_file(f, filename, ctx.get()))
             log_error("Saving design failed.\n");
     }
+
+#ifdef HAVE_GUI_UGDF
+    if (vm.count("export-ugdf")) {
+        std::string ugdf_path = vm["export-ugdf"].as<std::string>();
+        auto uf = open_ofstream_and_log_error(ugdf_path, "UGDF scene file");
+        auto buf = nextpnr_ugdf::export_context_to_ugdf(ctx.get(), 1u, false);
+        uf.write(reinterpret_cast<const char *>(buf.data()), static_cast<std::streamsize>(buf.size()));
+        log_info("Exported UGDF scene (%zu bytes) to %s\n", buf.size(), ugdf_path.c_str());
+    }
+#endif
 
     if (vm.count("sdf")) {
         std::string filename = vm["sdf"].as<std::string>();

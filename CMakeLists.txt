@@ -254,6 +254,7 @@ endif()
 
 if (BUILD_GUI_UGDF)
     add_definitions(-DHAVE_GUI_UGDF)
+    include_directories(${CMAKE_SOURCE_DIR}/gui-ugdf)
     add_subdirectory(gui-ugdf)
 endif()
 

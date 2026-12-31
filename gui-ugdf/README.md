@@ -30,4 +30,5 @@ clang -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror --target=wasm32 -nostdlib \
 - [x] `-DBUILD_GUI_UGDF=ON` wired into root `CMakeLists.txt` (orthogonal to `BUILD_GUI`)
 - [x] Zero-dep browser viewer demo (`gui-ugdf/viewer/index.html`)
 - [x] Header-only C++20 exporter (`gui-ugdf/ugdf_scene_exporter.h`) for live `nextpnr::Context*` (cells, stale rows, placed nets)
-- [ ] Next: wire a `--export-ugdf <file>` CLI flag in `common/kernel/command.cc` + WebGPU render pass wired to `aos-wgpu` / `cap-dawn`.
+- [x] `--export-ugdf <path>` CLI flag wired into `common/kernel/command.cc` behind `-DBUILD_GUI_UGDF=ON` (exports on both success and failed `pack()`)
+- [ ] Next: WebGPU render pass wired to `aos-wgpu` / `cap-dawn`.
