@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>nextpnr — Qt-Free UGDF/WASM Viewer</title>
+  <style>
+    :root { color-scheme: dark; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    body { margin: 0; background: #0b0f17; color: #e2e8f0; display: grid; grid-template-columns: 1fr 300px; height: 100vh; }
+    canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+    aside { border-left: 1px solid #1e293b; padding: 14px; font-size: 12px; display: flex; flex-direction: column; gap: 10px; }
+    h1 { margin: 0; font-size: 14px; color: #38bdf8; }
+    .badge { display: inline-block; padding: 2px 6px; border-radius: 4px; background: #0f172a; border: 1px solid #334155; font-size: 11px; }
+    .stale { color: #f87171; border-color: #7f1d1d; }
+    .live { color: #4ade80; border-color: #14532d; }
+    pre { margin: 0; padding: 8px; background: #0f172a; border: 1px solid #1e293b; border-radius: 6px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <aside>
+    <h1>nextpnr · UGDF/WASM</h1>
+    <div>
+      <span class="badge">Zero Qt</span>
+      <span class="badge">Zero Python</span>
+      <span class="badge">Strict C11</span>
+    </div>
+    <pre id="status">Loading nextpnr_ugdf_scene.wasm…</pre>
+    <div>Hover any cell (including the red stale <code>clkser_D0_VCC_V</code> cell from <code>#2070</code>):</div>
+    <pre id="inspector">—</pre>
+  </aside>
+  <script type="module">
+    const NP_UGDF_MAGIC = 0x46444755;
+    const NP_UGDF_VERSION = 1;
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+
+    function buildDemoScene() {
+      const names = ['hdmi_clkp', 'clkbuf', 'clkser', 'clkser_D0_VCC_V', 'pixelclock_DFFC_Q', 'reset_LUT1_F'];
+      const alive = [1, 1, 1, 0, 1, 1];
+      const rects = [
+        { x: 4,  y: 4,  w: 6, h: 4, rgba: 0x38bdf8ff, item: 0, kind: 2 },
+        { x: 14, y: 4,  w: 6, h: 4, rgba: 0x38bdf8ff, item: 1, kind: 2 },
+        { x: 24, y: 4,  w: 6, h: 4, rgba: 0x38bdf8ff, item: 2, kind: 2 },
+        { x: 34, y: 4,  w: 8, h: 4, rgba: 0xef4444cc, item: 3, kind: 2 }, // stale #2070 cell
+        { x: 14, y: 14, w: 7, h: 4, rgba: 0x22c55eff, item: 4, kind: 2 },
+        { x: 28, y: 14, w: 7, h: 4, rgba: 0x22c55eff, item: 5, kind: 2 },
+      ];
+      const lines = [
+        { x0: 10, y0: 6, x1: 14, y1: 6, rgba: 0x22c55eff, item: 0, kind: 3 },
+        { x0: 20, y0: 6, x1: 24, y1: 6, rgba: 0x22c55eff, item: 1, kind: 3 },
+        { x0: 17, y0: 8, x1: 17, y1: 14, rgba: 0xfacc15ff, item: 4, kind: 3 },
+        { x0: 27, y0: 8, x1: 31, y1: 14, rgba: 0xfacc15ff, item: 5, kind: 3 },
+      ];
+      const strChunks = [];
+      let strLen = 0;
+      const items = names.map((n, i) => {
+        const b = encoder.encode(n);
+        const off = strLen;
+        strChunks.push(b);
+        strLen += b.length;
+        return { off, len: b.length, alive: alive[i], kind: 2 };
+      });
+      const total = 40 + rects.length * 28 + lines.length * 28 + items.length * 24 + strLen;
+      const buf = new ArrayBuffer(total);
+      const dv = new DataView(buf);
+      const u8 = new Uint8Array(buf);
+      dv.setUint32(0, NP_UGDF_MAGIC, true);
+      dv.setUint32(4, NP_UGDF_VERSION, true);
+      dv.setUint32(8, 42, true); // generation
+      dv.setUint32(12, 1, true); // flags: pack_failed
+      dv.setFloat32(16, 54, true);
+      dv.setFloat32(20, 30, true);
+      dv.setUint32(24, rects.length, true);
+      dv.setUint32(28, lines.length, true);
+      dv.setUint32(32, items.length, true);
+      dv.setUint32(36, strLen, true);
+      let o = 40;
+      for (const r of rects) {
+        dv.setFloat32(o, r.x, true); dv.setFloat32(o+4, r.y, true);
+        dv.setFloat32(o+8, r.w, true); dv.setFloat32(o+12, r.h, true);
+        dv.setUint32(o+16, r.rgba, true); dv.setUint32(o+20, r.item, true);
+        dv.setUint8(o+24, r.kind); o += 28;
+      }
+      for (const l of lines) {
+        dv.setFloat32(o, l.x0, true); dv.setFloat32(o+4, l.y0, true);
+        dv.setFloat32(o+8, l.x1, true); dv.setFloat32(o+12, l.y1, true);
+        dv.setUint32(o+16, l.rgba, true); dv.setUint32(o+20, l.item, true);
+        dv.setUint8(o+24, l.kind); o += 28;
+      }
+      for (const it of items) {
+        dv.setUint32(o, it.off, true); dv.setUint32(o+4, it.len, true);
+        dv.setUint32(o+16, 0xffffffff, true);
+        dv.setUint8(o+20, it.kind); dv.setUint8(o+21, it.alive); o += 24;
+      }
+      for (const ch of strChunks) { u8.set(ch, o); o += ch.length; }
+      return { buf, rects, lines, gridW: 54, gridH: 30 };
+    }
+
+    const canvas = document.getElementById('c');
+    const statusEl = document.getElementById('status');
+    const inspectorEl = document.getElementById('inspector');
+    const scene = buildDemoScene();
+
+    const resp = await fetch('../nextpnr_ugdf_scene.wasm');
+    const wasmBytes = await resp.arrayBuffer();
+    const { instance } = await WebAssembly.instantiate(wasmBytes, {});
+    const mem = new Uint8Array(instance.exports.memory.buffer);
+    const scenePtr = 1024;
+    const hitPtr = 4096;
+    const namePtrOut = 4200;
+    const nameLenOut = 4204;
+    const aliveOut = 4208;
+    mem.set(new Uint8Array(scene.buf), scenePtr);
+    const valid = instance.exports.np_ugdf_validate_buffer(scenePtr, scene.buf.byteLength);
+    statusEl.textContent = `wasm: ${wasmBytes.byteLength} B (zero imports)\nvalidate: ${valid === 0 ? 'OK' : valid}\nscene: ${scene.buf.byteLength} B\nrects: ${scene.rects.length}, lines: ${scene.lines.length}`;
+
+    function rgbaCss(v) {
+      return `rgba(${(v>>>24)&255},${(v>>>16)&255},${(v>>>8)&255},${(v&255)/255})`;
+    }
+    function draw() {
+      const dpr = window.devicePixelRatio || 1;
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      canvas.width = w * dpr; canvas.height = h * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      ctx.fillStyle = '#0b0f17';
+      ctx.fillRect(0, 0, w, h);
+      const sx = w / scene.gridW, sy = h / scene.gridH;
+      ctx.strokeStyle = '#162032';
+      for (let gx = 0; gx <= scene.gridW; gx += 2) {
+        ctx.beginPath(); ctx.moveTo(gx * sx, 0); ctx.lineTo(gx * sx, h); ctx.stroke();
+      }
+      for (let gy = 0; gy <= scene.gridH; gy += 2) {
+        ctx.beginPath(); ctx.moveTo(0, gy * sy); ctx.lineTo(w, gy * sy); ctx.stroke();
+      }
+      ctx.lineWidth = 2;
+      for (const l of scene.lines) {
+        ctx.strokeStyle = rgbaCss(l.rgba);
+        ctx.beginPath(); ctx.moveTo(l.x0 * sx, l.y0 * sy); ctx.lineTo(l.x1 * sx, l.y1 * sy); ctx.stroke();
+      }
+      for (const r of scene.rects) {
+        ctx.fillStyle = rgbaCss(r.rgba);
+        ctx.fillRect(r.x * sx, r.y * sy, r.w * sx, r.h * sy);
+      }
+    }
+    draw();
+    window.addEventListener('resize', draw);
+
+    canvas.addEventListener('mousemove', (ev) => {
+      const rect = canvas.getBoundingClientRect();
+      const gx = ((ev.clientX - rect.left) / rect.width) * scene.gridW;
+      const gy = ((ev.clientY - rect.top) / rect.height) * scene.gridH;
+      instance.exports.np_ugdf_hit_test(scenePtr, scene.buf.byteLength, gx, gy, hitPtr);
+      const dv = new DataView(instance.exports.memory.buffer);
+      const gen = dv.getUint32(hitPtr, true);
+      const idx = dv.getUint32(hitPtr + 4, true);
+      const found = dv.getUint8(hitPtr + 8);
+      if (!found) {
+        inspectorEl.textContent = `pos: (${gx.toFixed(1)}, ${gy.toFixed(1)})\nhit: none`;
+        return;
+      }
+      const st = instance.exports.np_ugdf_get_item_name(scenePtr, scene.buf.byteLength, idx, gen, namePtrOut, nameLenOut, aliveOut);
+      if (st !== 0) {
+        inspectorEl.textContent = `status: ${st} (safe, no crash)`;
+        return;
+      }
+      const ptr = dv.getUint32(namePtrOut, true);
+      const len = dv.getUint32(nameLenOut, true);
+      const alive = dv.getUint8(aliveOut);
+      const name = decoder.decode(new Uint8Array(instance.exports.memory.buffer, ptr, len));
+      inspectorEl.textContent = `item: ${name}\nindex: ${idx} (gen ${gen})\nalive: ${alive ? '1 (live)' : '0 (STALE — no crash!)'}`;
+    });
+  </script>
+</body>
+</html>
