@@ -654,8 +654,11 @@ int CommandHandler::executeMain(std::unique_ptr<Context> ctx)
 
         if (do_pack) {
             run_script_hook("pre-pack");
-            if (!ctx->pack() && !ctx->force) {
 #ifdef HAVE_GUI_UGDF
+            bool pack_ok = false;
+            try {
+                pack_ok = ctx->pack();
+            } catch (...) {
                 if (vm.count("export-ugdf")) {
                     std::string ugdf_path = vm["export-ugdf"].as<std::string>();
                     auto uf = open_ofstream_and_log_error(ugdf_path, "UGDF scene file");
@@ -663,9 +666,22 @@ int CommandHandler::executeMain(std::unique_ptr<Context> ctx)
                     uf.write(reinterpret_cast<const char *>(buf.data()), static_cast<std::streamsize>(buf.size()));
                     log_info("Exported failed-pack UGDF scene (%zu bytes) to %s\n", buf.size(), ugdf_path.c_str());
                 }
-#endif
+                throw;
+            }
+            if (!pack_ok && !ctx->force) {
+                if (vm.count("export-ugdf")) {
+                    std::string ugdf_path = vm["export-ugdf"].as<std::string>();
+                    auto uf = open_ofstream_and_log_error(ugdf_path, "UGDF scene file");
+                    auto buf = nextpnr_ugdf::export_context_to_ugdf(ctx.get(), 1u, true);
+                    uf.write(reinterpret_cast<const char *>(buf.data()), static_cast<std::streamsize>(buf.size()));
+                    log_info("Exported failed-pack UGDF scene (%zu bytes) to %s\n", buf.size(), ugdf_path.c_str());
+                }
                 log_error("Packing design failed.\n");
             }
+#else
+            if (!ctx->pack() && !ctx->force)
+                log_error("Packing design failed.\n");
+#endif
         }
         ctx->check();
         print_utilisation(ctx.get());

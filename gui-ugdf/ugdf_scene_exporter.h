@@ -23,7 +23,8 @@
 
 namespace nextpnr_ugdf {
 
-inline std::vector<uint8_t> export_context_to_ugdf(const auto *ctx,
+template <typename ContextT>
+inline std::vector<uint8_t> export_context_to_ugdf(const ContextT *ctx,
                                                    uint32_t generation,
                                                    bool pack_failed = false,
                                                    const std::vector<std::string> &stale_cell_names = {})
